@@ -1,51 +1,57 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-	<meta charset="UTF-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>IT Asset Management System</title>
-	<link rel="stylesheet"
-		  href="{{ url_for('static', filename='style.css') }}">
-</head>
-<body>
-
-	<header>
-		<h1>IT Asset &amp; Inventory Management System</h1>
-		<p>ECPI University | CYB350 | Group C</p>
-	</header>
-
-	<main>
-		<h2>Welcome to the Inventory Management System</h2>
-		<p>A centralized platform for managing IT equipment.</p>
-
-		<div class="dashboard">
-			<div class="card">
-				<h3>Total Assets</h3>
-				<h2>0</h2>
-			</div>
-
-			<div class="card">
-				<h3>Available Assets</h3>
-				<h2>0</h2>
-			</div>
-
-			<div class="card">
-				<h3>Assigned Assets</h3>
-				<h2>0</h2>
-			</div>
-
-			<div class="card">
-				<h3>Maintenance</h3>
-				<h2>0</h2>
-			</div>
-		</div>
-
-		<p>Application foundation under development.</p>
-	</main>
-
-	<footer>
-		<p>2026 | CYB350 Group C | ECPI University</p>
-	</footer>
-
-</body>
-</html>
+{% extends "base.html" %}
+{% block content %}
+<div class="heading">
+  <div><h2>Inventory dashboard</h2><p>View and manage IT equipment.</p></div>
+  {% if permitted('edit') %}<a class="btn btn-primary" href="{{ url_for('create_asset') }}">+ Add asset</a>{% endif %}
+</div>
+<div class="dashboard">
+  <div class="card"><h3>Total Assets</h3><h2>{{ total }}</h2></div>
+  <div class="card"><h3>Available Assets</h3><h2>{{ counts.Available }}</h2></div>
+  <div class="card"><h3>Assigned Assets</h3><h2>{{ counts.Assigned }}</h2></div>
+  <div class="card"><h3>Maintenance</h3><h2>{{ counts.Maintenance }}</h2></div>
+  <div class="card"><h3>Damaged</h3><h2>{{ counts.Damaged }}</h2></div>
+  <div class="card"><h3>Retired</h3><h2>{{ counts.Retired }}</h2></div>
+</div>
+<section class="panel">
+  <h2>Inventory records</h2>
+  <form method="get" action="{{ url_for('home') }}" class="search">
+    <label for="q">Search assets</label>
+    <input class="form-control" id="q" name="q" value="{{ q }}" placeholder="Asset ID, device, serial, employee or status" maxlength="120">
+    <button class="btn btn-primary">Search</button>
+    {% if q %}<a class="btn btn-outline-secondary" href="{{ url_for('home') }}">Clear</a>{% endif %}
+  </form>
+  <p class="muted">{{ assets|length }} records shown</p>
+  <div class="table-responsive">
+  <table class="table align-middle">
+    <thead><tr><th>Asset ID</th><th>Device type</th><th>Serial number</th><th>Employee</th><th>Status</th><th>Maintenance / replacement</th>{% if permitted('edit') %}<th>Actions</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for asset in assets %}
+      <tr>
+        <td class="asset-id">{{ asset.asset_id }}</td><td>{{ asset.device_type }}</td><td>{{ asset.serial_number }}</td><td>{{ asset.employee or 'Unassigned' }}</td>
+        <td><span class="status {{ asset.status|lower }}">{{ asset.status }}</span></td>
+        <td>{{ asset.maintenance_notes or 'None' }}{% if asset.replacement_needed %}<div class="attention">Replacement required</div>{% endif %}</td>
+        {% if permitted('edit') %}<td>
+          <a href="{{ url_for('edit_asset', asset_id=asset.asset_id) }}">Edit</a>
+          {% if asset.status == 'Available' %}
+          <form class="action-form" method="post" action="{{ url_for('assign_asset', asset_id=asset.asset_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input class="form-control" name="employee" aria-label="Fictional employee for {{ asset.asset_id }}" placeholder="Employee name" required maxlength="120">
+            <button class="btn btn-outline-primary btn-sm">Assign</button>
+          </form>
+          {% elif asset.status == 'Assigned' %}
+          <form class="action-form" method="post" action="{{ url_for('return_asset', asset_id=asset.asset_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <select class="form-select" name="status" aria-label="Return condition">
+              {% for status in ('Available', 'Maintenance', 'Damaged', 'Retired') %}<option>{{ status }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-outline-primary btn-sm">Return</button>
+          </form>
+          {% endif %}
+        </td>{% endif %}
+      </tr>
+    {% else %}<tr><td colspan="{{ 7 if permitted('edit') else 6 }}">No matching assets.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

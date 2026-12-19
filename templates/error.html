@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel"><h2>Unable to save this change</h2><p role="alert">{{ message }}</p>
+<a class="btn btn-primary" href="{{ url_for('home') }}">Return to dashboard</a></section>
+{% endblock %}

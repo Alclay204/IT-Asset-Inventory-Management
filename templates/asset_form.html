@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if asset else 'Add' }} asset{% endblock %}
+{% block content %}
+<section class="panel form-panel">
+<h2>{{ 'Edit asset' if asset else 'Add asset' }}</h2>
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="asset_id">Asset ID</label>
+  <input class="form-control" id="asset_id" name="asset_id" value="{{ asset.asset_id if asset else '' }}" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" {% if asset %}readonly{% endif %}>
+  <label for="device_type">Device type</label>
+  <input class="form-control" id="device_type" name="device_type" value="{{ asset.device_type if asset else '' }}" required maxlength="100">
+  <label for="serial_number">Serial number</label>
+  <input class="form-control" id="serial_number" name="serial_number" value="{{ asset.serial_number if asset else '' }}" required maxlength="100">
+  <label for="status">Status</label>
+  <select class="form-select" id="status" name="status">{% for status in statuses %}<option {% if asset and asset.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select>
+  <label for="maintenance_notes">Maintenance needs</label>
+  <textarea class="form-control" id="maintenance_notes" name="maintenance_notes" maxlength="500" rows="3">{{ asset.maintenance_notes if asset else '' }}</textarea>
+  <label class="check"><input type="checkbox" name="replacement_needed" value="1" {% if asset and asset.replacement_needed %}checked{% endif %}> Replacement required</label>
+  <div class="form-actions"><button class="btn btn-primary">Save asset</button><a class="btn btn-outline-secondary" href="{{ url_for('home') }}">Cancel</a></div>
+</form>
+</section>
+{% endblock %}

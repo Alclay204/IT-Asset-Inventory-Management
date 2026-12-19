@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Inventory reports{% endblock %}
+{% block content %}
+<div class="heading"><div><h2>Inventory reports</h2><p>Asset condition, maintenance and purchasing needs.</p></div></div>
+<div class="dashboard">
+<div class="card"><h3>Total Assets</h3><h2>{{ total }}</h2></div>
+{% for status, count in counts.items() %}<div class="card"><h3>{{ status }}</h3><h2>{{ count }}</h2></div>{% endfor %}
+</div>
+<section class="panel">
+<h2>Equipment requiring attention</h2>
+<div class="table-responsive">
+<table class="table"><thead><tr><th>Asset ID</th><th>Device type</th><th>Status</th><th>Maintenance notes</th><th>Replacement required</th></tr></thead>
+<tbody>
+{% for asset in assets %}<tr><td>{{ asset.asset_id }}</td><td>{{ asset.device_type }}</td><td><span class="status {{ asset.status|lower }}">{{ asset.status }}</span></td><td>{{ asset.maintenance_notes or ('Inspect damage' if asset.status == 'Damaged' else 'Review equipment condition') }}</td><td>{{ 'Yes' if asset.replacement_needed else 'Review' if asset.status == 'Retired' else 'No' }}</td></tr>
+{% else %}<tr><td colspan="5">No equipment currently requires attention.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+</section>
+{% endblock %}
