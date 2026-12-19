@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}IT Asset Management System{% endblock %}</title>
+{% if config.BOOTSTRAP_AVAILABLE %}<link rel="stylesheet" href="{{ url_for('static', filename='bootstrap.min.css') }}">{% endif %}
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header>
+  <h1>IT Asset &amp; Inventory Management System</h1>
+  <p>ECPI University | CYB350 | Group C</p>
+  <nav>
+    {% if permitted('view') %}<a href="{{ url_for('home') }}">Dashboard</a>{% endif %}
+    {% if permitted('edit') %}<a href="{{ url_for('create_asset') }}">Add asset</a>{% endif %}
+    {% if permitted('report') %}<a href="{{ url_for('reports') }}">Reports</a>{% endif %}
+  </nav>
+</header>
+<main>
+{% with messages = get_flashed_messages() %}
+{% for message in messages %}<div class="alert alert-success notice" role="status">{{ message }}</div>{% endfor %}
+{% endwith %}
+{% block content %}{% endblock %}
+</main>
+<footer><p>2026 | CYB350 Group C | ECPI University</p></footer>
+</body>
+</html>

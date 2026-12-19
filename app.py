@@ -1,12 +1,204 @@
-from flask import Flask, render_template
+"""CYB350 Group C inventory application."""
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+from database import DB_PATH, get_connection, init_db
 
-app = Flask(__name__)
+STATUSES = ("Available", "Assigned", "Maintenance", "Damaged", "Retired")
+NON_ASSIGNED = tuple(s for s in STATUSES if s != "Assigned")
 
+def create_app(config=None):
+    app = Flask(__name__)
+    app.config.update(
+        DATABASE=DB_PATH,
+        SECRET_KEY=os.environ.get("INVENTORY_SECRET_KEY") or secrets.token_hex(32),
+        INVENTORY_DEV_MODE=os.environ.get("INVENTORY_DEV_MODE") == "1",
+        INVENTORY_AUTHORIZER=None,
+        BOOTSTRAP_AVAILABLE=(Path(__file__).parent / "static" / "bootstrap.min.css").is_file(),
+        MAX_CONTENT_LENGTH=32768,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+    )
+    if config:
+        app.config.update(config)
+    if app.config["INVENTORY_DEV_MODE"]:
+        app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", "[::1]"]
+    init_db(app.config["DATABASE"])
 
-@app.route("/")
-def home():
-	return render_template("index.html")
+    def db():
+        if "inventory_db" not in g:
+            g.inventory_db = get_connection(app.config["DATABASE"])
+        return g.inventory_db
 
+    @app.teardown_appcontext
+    def close_db(error=None):
+        conn = g.pop("inventory_db", None)
+        if conn is not None:
+            conn.close()
+
+    def permitted(action):
+        # Security engineer supplies an authorizer based on authenticated identity/role.
+        authorize = app.config["INVENTORY_AUTHORIZER"]
+        if callable(authorize):
+            return bool(authorize(action))
+        return app.config["INVENTORY_DEV_MODE"] and request.remote_addr in ("127.0.0.1", "::1")
+
+    def csrf_token():
+        if "inventory_csrf" not in session:
+            session["inventory_csrf"] = secrets.token_hex(32)
+        return session["inventory_csrf"]
+
+    @app.context_processor
+    def ui_helpers():
+        return dict(csrf_token=csrf_token, permitted=permitted)
+
+    @app.before_request
+    def protect_inventory():
+        if request.endpoint in (None, "static"):
+            return
+        action = {"home": "view", "reports": "report"}.get(request.endpoint, "edit")
+        if not permitted(action):
+            abort(403)
+        if request.method == "POST":
+            expected = session.get("inventory_csrf", "")
+            submitted = request.form.get("csrf_token", "")
+            if not expected or not secrets.compare_digest(expected.encode(), submitted.encode()):
+                abort(400, description="Invalid form token. Refresh the page and try again.")
+
+    def counts():
+        result = {status: 0 for status in STATUSES}
+        for row in db().execute("SELECT status, COUNT(*) AS total FROM assets GROUP BY status"):
+            result[row["status"]] = row["total"]
+        return result
+
+    def asset_or_404(asset_id):
+        row = db().execute("SELECT * FROM assets WHERE asset_id = ?", (asset_id,)).fetchone()
+        if row is None:
+            abort(404)
+        return row
+
+    def invalid_response(message, status=400):
+        return render_template("error.html", message=message), status
+
+    @app.route("/")
+    def home():
+        q = request.args.get("q", "").strip()[:120]
+        rows = db().execute("""
+            SELECT * FROM assets
+            WHERE ? = '' OR instr(lower(asset_id), lower(?)) > 0
+            OR instr(lower(device_type), lower(?)) > 0
+            OR instr(lower(serial_number), lower(?)) > 0
+            OR instr(lower(coalesce(employee, '')), lower(?)) > 0
+            OR instr(lower(status), lower(?)) > 0
+            ORDER BY asset_id
+        """, (q,) * 6).fetchall()
+        summary = counts()
+        return render_template("index.html", assets=rows, q=q, counts=summary,
+                               total=sum(summary.values()))
+
+    def fields():
+        asset_id = request.form.get("asset_id", "").strip()
+        device = request.form.get("device_type", "").strip()
+        serial = request.form.get("serial_number", "").strip()
+        status = request.form.get("status", "").strip()
+        notes = request.form.get("maintenance_notes", "").strip()
+        replace = 1 if request.form.get("replacement_needed") == "1" else 0
+        if not device or not serial or len(device) > 100 or len(serial) > 100:
+            raise ValueError("Enter a device type and serial number (maximum 100 characters each).")
+        if len(notes) > 500:
+            raise ValueError("Maintenance notes must be 500 characters or fewer.")
+        return asset_id, device, serial, status, notes, replace
+
+    @app.route("/assets/new", methods=["GET", "POST"])
+    def create_asset():
+        if request.method == "GET":
+            return render_template("asset_form.html", asset=None, statuses=NON_ASSIGNED)
+        try:
+            import re
+            asset_id, device, serial, status, notes, replace = fields()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", asset_id):
+                raise ValueError("Use an asset ID of 1-64 letters, numbers, periods, dashes or underscores.")
+            if status not in NON_ASSIGNED:
+                raise ValueError("Choose a valid status. Use Assign to assign equipment.")
+        except ValueError as error:
+            return invalid_response(str(error))
+        try:
+            with db():
+                db().execute("""INSERT INTO assets
+                    (asset_id, device_type, serial_number, status, maintenance_notes, replacement_needed)
+                    VALUES (?, ?, ?, ?, ?, ?)""", (asset_id, device, serial, status, notes, replace))
+        except sqlite3.IntegrityError:
+            return invalid_response("An asset with that ID already exists.", 409)
+        flash("Asset created.")
+        return redirect(url_for("home"))
+
+    @app.route("/assets/<asset_id>/edit", methods=["GET", "POST"])
+    def edit_asset(asset_id):
+        asset = asset_or_404(asset_id)
+        if request.method == "GET":
+            statuses = ("Assigned",) if asset["status"] == "Assigned" else NON_ASSIGNED
+            return render_template("asset_form.html", asset=asset, statuses=statuses)
+        try:
+            _, device, serial, status, notes, replace = fields()
+            if asset["status"] == "Assigned" and status != "Assigned":
+                raise ValueError("Return the assigned asset before changing its status.")
+            if asset["status"] != "Assigned" and status not in NON_ASSIGNED:
+                raise ValueError("Use Assign to assign equipment.")
+        except ValueError as error:
+            return invalid_response(str(error))
+        with db():
+            result = db().execute("""UPDATE assets SET device_type=?, serial_number=?, status=?,
+                maintenance_notes=?, replacement_needed=? WHERE asset_id=? AND status=?""",
+                (device, serial, status, notes, replace, asset_id, asset["status"]))
+        if result.rowcount != 1:
+            return invalid_response("The asset changed. Refresh the dashboard.", 409)
+        flash("Asset updated.")
+        return redirect(url_for("home"))
+
+    @app.route("/assets/<asset_id>/assign", methods=["POST"])
+    def assign_asset(asset_id):
+        asset_or_404(asset_id)
+        employee = request.form.get("employee", "").strip()
+        if not employee or len(employee) > 120:
+            return invalid_response("Enter a fictional employee name (maximum 120 characters).")
+        with db():
+            result = db().execute("""UPDATE assets SET employee=?, status='Assigned'
+                WHERE asset_id=? AND status='Available'""", (employee, asset_id))
+        if result.rowcount != 1:
+            return invalid_response("Only available assets can be assigned.", 409)
+        flash("Equipment assigned.")
+        return redirect(url_for("home"))
+
+    @app.route("/assets/<asset_id>/return", methods=["POST"])
+    def return_asset(asset_id):
+        asset_or_404(asset_id)
+        status = request.form.get("status", "Available")
+        if status not in NON_ASSIGNED:
+            return invalid_response("Choose a valid return status.")
+        with db():
+            result = db().execute("""UPDATE assets SET employee=NULL, status=?
+                WHERE asset_id=? AND status='Assigned'""", (status, asset_id))
+        if result.rowcount != 1:
+            return invalid_response("Only assigned equipment can be returned.", 409)
+        flash("Equipment returned.")
+        return redirect(url_for("home"))
+
+    @app.route("/reports")
+    def reports():
+        summary = counts()
+        attention = db().execute("""SELECT * FROM assets WHERE status IN
+            ('Damaged', 'Retired', 'Maintenance') OR replacement_needed=1
+            OR length(trim(maintenance_notes)) > 0 ORDER BY status, asset_id""").fetchall()
+        return render_template("reports.html", counts=summary, total=sum(summary.values()),
+                               assets=attention)
+
+    return app
+
+app = create_app()
 
 if __name__ == "__main__":
-	app.run(host="127.0.0.1", port=5000, debug=False)
+    if not app.config["INVENTORY_DEV_MODE"]:
+        raise SystemExit("Set INVENTORY_DEV_MODE=1 for local development only.")
+    app.run(host="127.0.0.1", port=5000, debug=False)

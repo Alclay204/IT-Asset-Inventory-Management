@@ -1,4 +1,4 @@
-﻿import sqlite3
+import sqlite3
 from pathlib import Path
 
 DB_PATH = Path(__file__).resolve().parent / "instance" / "inventory.db"
@@ -33,6 +33,12 @@ def init_db(db_path=DB_PATH):
                     ))
             )
         """)
+        # Extend the existing database without removing existing records.
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(assets)")}
+        if "maintenance_notes" not in columns:
+            conn.execute("ALTER TABLE assets ADD COLUMN maintenance_notes TEXT NOT NULL DEFAULT ''")
+        if "replacement_needed" not in columns:
+            conn.execute("ALTER TABLE assets ADD COLUMN replacement_needed INTEGER NOT NULL DEFAULT 0 CHECK (replacement_needed IN (0, 1))")
         conn.commit()
     finally:
         conn.close()
@@ -40,4 +46,4 @@ def init_db(db_path=DB_PATH):
 
 if __name__ == "__main__":
     init_db()
-    print("Inventory database created successfully.")
+    print("Inventory database created or updated successfully.")
