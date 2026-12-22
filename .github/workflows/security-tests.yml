@@ -1,0 +1,33 @@
+name: Security Tests
+
+on:
+  push:
+    branches:
+      - yarelis-security-development
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-tests:
+    runs-on: ubuntu-latest
+
+    env:
+      INVENTORY_DEV_MODE: "0"
+      INVENTORY_HTTPS: "0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run security tests
+        run: python -m unittest discover -s tests -p "test_security.py" -v
