@@ -21,6 +21,7 @@ def create_app(config=None):
         MAX_CONTENT_LENGTH=32768,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("INVENTORY_HTTPS") == "1",
     )
     if config:
         app.config.update(config)
