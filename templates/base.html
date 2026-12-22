@@ -15,6 +15,13 @@
     {% if permitted('view') %}<a href="{{ url_for('home') }}">Dashboard</a>{% endif %}
     {% if permitted('edit') %}<a href="{{ url_for('create_asset') }}">Add asset</a>{% endif %}
     {% if permitted('report') %}<a href="{{ url_for('reports') }}">Reports</a>{% endif %}
+    
+    {% if session.get('user_id') %}
+    <form method="POST" action="{{ url_for('logout') }}" style="display: inline;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Logout</button>
+    </form>
+    {% endif %}
   </nav>
 </header>
 <main>
