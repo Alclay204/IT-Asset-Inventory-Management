@@ -39,6 +39,18 @@ def init_db(db_path=DB_PATH):
             conn.execute("ALTER TABLE assets ADD COLUMN maintenance_notes TEXT NOT NULL DEFAULT ''")
         if "replacement_needed" not in columns:
             conn.execute("ALTER TABLE assets ADD COLUMN replacement_needed INTEGER NOT NULL DEFAULT 0 CHECK (replacement_needed IN (0, 1))")
+
+        # Create user accounts table for secure authentication.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE COLLATE NOCASE NOT NULL,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (
+                    role IN ('admin', 'it_staff', 'management')
+                )
+            )
+        """)
         conn.commit()
     finally:
         conn.close()
