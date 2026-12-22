@@ -84,7 +84,7 @@ def create_app(config=None):
     def ui_helpers():
         return dict(csrf_token=csrf_token, permitted=permitted)
 
-       @app.before_request
+    @app.before_request
     def protect_inventory():
         if request.endpoint in (None, "static"):
             return
@@ -263,6 +263,22 @@ def create_app(config=None):
         flash("Equipment returned.")
         return redirect(url_for("home"))
 
+    @app.route("/assets/<asset_id>/delete", methods=["POST"])
+    def delete_asset(asset_id):
+        if not permitted("delete"):
+            abort(403)
+
+        asset_or_404(asset_id)
+
+        with db():
+            db().execute(
+                "DELETE FROM assets WHERE asset_id = ?",
+                (asset_id,)
+            )
+
+        flash("Asset deleted successfully.")
+        return redirect(url_for("home"))
+        
     @app.route("/reports")
     def reports():
         summary = counts()
