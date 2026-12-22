@@ -5,6 +5,7 @@ import secrets
 import sqlite3
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from database import DB_PATH, get_connection, init_db
+from werkzeug.security import generate_password_hash, check_password_hash
 
 STATUSES = ("Available", "Assigned", "Maintenance", "Damaged", "Retired")
 NON_ASSIGNED = tuple(s for s in STATUSES if s != "Assigned")
@@ -38,6 +39,34 @@ def create_app(config=None):
         if conn is not None:
             conn.close()
 
+    def current_user():
+        user_id = session.get("user_id")
+
+        if user_id is None:
+            return None
+
+        return db().execute(
+            "SELECT user_id, username, role FROM users WHERE user_id = ?",
+            (user_id,)
+        ).fetchone()
+
+        def authorize(action):
+        user = current_user()
+
+        if user is None:
+            return False
+
+        permissions = {
+            "admin": {"view", "edit", "report", "delete"},
+            "it_staff": {"view", "edit"},
+            "management": {"view", "report"}
+        }
+
+        return action in permissions.get(user["role"], set())
+
+    if app.config["INVENTORY_AUTHORIZER"] is None:
+        app.config["INVENTORY_AUTHORIZER"] = authorize
+    
     def permitted(action):
         # Security engineer supplies an authorizer based on authenticated identity/role.
         authorize = app.config["INVENTORY_AUTHORIZER"]
@@ -54,18 +83,37 @@ def create_app(config=None):
     def ui_helpers():
         return dict(csrf_token=csrf_token, permitted=permitted)
 
-    @app.before_request
+       @app.before_request
     def protect_inventory():
         if request.endpoint in (None, "static"):
             return
-        action = {"home": "view", "reports": "report"}.get(request.endpoint, "edit")
-        if not permitted(action):
-            abort(403)
+
         if request.method == "POST":
             expected = session.get("inventory_csrf", "")
             submitted = request.form.get("csrf_token", "")
-            if not expected or not secrets.compare_digest(expected.encode(), submitted.encode()):
-                abort(400, description="Invalid form token. Refresh the page and try again.")
+
+            if not expected or not secrets.compare_digest(
+                expected.encode(), submitted.encode()
+            ):
+                abort(400, description="Invalid form token.")
+
+        if request.endpoint == "login":
+            return
+
+        if current_user() is None:
+            return redirect(url_for("login"))
+
+        if request.endpoint == "logout":
+            return
+
+        action = {
+            "home": "view",
+            "reports": "report",
+            "delete_asset": "delete"
+        }.get(request.endpoint, "edit")
+
+        if not permitted(action):
+            abort(403)
 
     def counts():
         result = {status: 0 for status in STATUSES}
@@ -82,6 +130,35 @@ def create_app(config=None):
     def invalid_response(message, status=400):
         return render_template("error.html", message=message), status
 
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if request.method == "POST":
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+
+            user = db().execute(
+                "SELECT * FROM users WHERE username = ?",
+                (username,)
+            ).fetchone()
+
+            if user and check_password_hash(
+                user["password_hash"], password
+            ):
+                session.clear()
+                session["user_id"] = user["user_id"]
+                flash("Login successful.")
+                return redirect(url_for("home"))
+
+            flash("Invalid username or password.")
+
+        return render_template("login.html")
+
+    @app.route("/logout", methods=["POST"])
+    def logout():
+        session.clear()
+        flash("You have been logged out.")
+        return redirect(url_for("login"))
+        
     @app.route("/")
     def home():
         q = request.args.get("q", "").strip()[:120]
