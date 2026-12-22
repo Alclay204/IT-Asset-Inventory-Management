@@ -51,6 +51,17 @@ def init_db(db_path=DB_PATH):
                 )
             )
         """)
+        # Create security audit log table.
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL,
+                action TEXT NOT NULL,
+                asset_id TEXT NOT NULL,
+                details TEXT,
+                timestamp TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
         conn.commit()
     finally:
         conn.close()
