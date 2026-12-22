@@ -44,9 +44,22 @@
             <select class="form-select" name="status" aria-label="Return condition">
               {% for status in ('Available', 'Maintenance', 'Damaged', 'Retired') %}<option>{{ status }}</option>{% endfor %}
             </select>
+          
             <button class="btn btn-outline-primary btn-sm">Return</button>
           </form>
           {% endif %}
+
+          {% if permitted('delete') %}
+          <form class="action-form" method="post"
+                action="{{ url_for('delete_asset', asset_id=asset.asset_id) }}"
+                onsubmit="return confirm('Are you sure you want to delete this asset?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-outline-danger btn-sm">
+              Delete
+            </button>
+          </form>
+          {% endif %}
+
         </td>{% endif %}
       </tr>
     {% else %}<tr><td colspan="{{ 7 if permitted('edit') else 6 }}">No matching assets.</td></tr>{% endfor %}
