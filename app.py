@@ -50,8 +50,21 @@ def create_app(config=None):
             "SELECT user_id, username, role FROM users WHERE user_id = ?",
             (user_id,)
         ).fetchone()
+        
+    def log_action(action, asset_id, details=""):
+        user = current_user()
 
-        def authorize(action):
+        if user is None:
+            abort(403)
+
+        db().execute(
+            """INSERT INTO audit_logs
+               (username, action, asset_id, details)
+               VALUES (?, ?, ?, ?)""",
+            (user["username"], action, asset_id, details)
+        )
+        
+    def authorize(action):
         user = current_user()
 
         if user is None:
@@ -207,6 +220,13 @@ def create_app(config=None):
                 db().execute("""INSERT INTO assets
                     (asset_id, device_type, serial_number, status, maintenance_notes, replacement_needed)
                     VALUES (?, ?, ?, ?, ?, ?)""", (asset_id, device, serial, status, notes, replace))
+
+                log_action(
+                    "CREATE",
+                    asset_id,
+                    f"Created asset: {device}, Serial: {serial}, Status: {status}, Maintenance notes: {notes}, Replacement needed: {replace}"
+                )
+
         except sqlite3.IntegrityError:
             return invalid_response("An asset with that ID already exists.", 409)
         flash("Asset created.")
@@ -230,8 +250,19 @@ def create_app(config=None):
             result = db().execute("""UPDATE assets SET device_type=?, serial_number=?, status=?,
                 maintenance_notes=?, replacement_needed=? WHERE asset_id=? AND status=?""",
                 (device, serial, status, notes, replace, asset_id, asset["status"]))
-        if result.rowcount != 1:
-            return invalid_response("The asset changed. Refresh the dashboard.", 409)
+
+            if result.rowcount != 1:
+                return invalid_response("The asset changed. Refresh the dashboard.", 409)
+
+            log_action(
+                "UPDATE",
+                asset_id,
+                f"Device: {asset['device_type']} -> {device}; "
+                f"Serial: {asset['serial_number']} -> {serial}; "
+                f"Status: {asset['status']} -> {status}; "
+                f"Notes: {asset['maintenance_notes']} -> {notes}; "
+                f"Replacement: {asset['replacement_needed']} -> {replace}"
+            )
         flash("Asset updated.")
         return redirect(url_for("home"))
 
@@ -244,8 +275,15 @@ def create_app(config=None):
         with db():
             result = db().execute("""UPDATE assets SET employee=?, status='Assigned'
                 WHERE asset_id=? AND status='Available'""", (employee, asset_id))
-        if result.rowcount != 1:
-            return invalid_response("Only available assets can be assigned.", 409)
+
+            if result.rowcount != 1:
+                return invalid_response("Only available assets can be assigned.", 409)
+
+            log_action(
+                "ASSIGN",
+                asset_id,
+                f"Assigned to {employee}; Status: Available -> Assigned"
+            )
         flash("Equipment assigned.")
         return redirect(url_for("home"))
 
@@ -258,8 +296,15 @@ def create_app(config=None):
         with db():
             result = db().execute("""UPDATE assets SET employee=NULL, status=?
                 WHERE asset_id=? AND status='Assigned'""", (status, asset_id))
-        if result.rowcount != 1:
-            return invalid_response("Only assigned equipment can be returned.", 409)
+
+            if result.rowcount != 1:
+                return invalid_response("Only assigned equipment can be returned.", 409)
+
+            log_action(
+                "RETURN",
+                asset_id,
+                f"Equipment returned; Status: Assigned -> {status}; Employee cleared"
+            )
         flash("Equipment returned.")
         return redirect(url_for("home"))
 
@@ -268,12 +313,22 @@ def create_app(config=None):
         if not permitted("delete"):
             abort(403)
 
-        asset_or_404(asset_id)
-
         with db():
+            db().execute("BEGIN IMMEDIATE")
+            asset = asset_or_404(asset_id)
+
             db().execute(
                 "DELETE FROM assets WHERE asset_id = ?",
                 (asset_id,)
+            )
+
+            log_action(
+                "DELETE",
+                asset_id,
+                f"Deleted asset: {asset['device_type']}; "
+                f"Serial: {asset['serial_number']}; "
+                f"Status: {asset['status']}; "
+                f"Employee: {asset['employee']}"
             )
 
         flash("Asset deleted successfully.")
