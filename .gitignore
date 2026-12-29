@@ -17,6 +17,7 @@ instance/
 
 # Backups and logs
 backups/
+logs/
 *.log
 
 # Editor settings
