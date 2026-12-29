@@ -12,7 +12,7 @@ information, or live database files in this public repository.
 - Host: Windows machine or virtual machine on the internal network
 - Python with a virtual environment (.venv)
 - Dependencies pinned in requirements.txt
-- Database: SQLite, stored in the instance/ folder (ignored by Git)
+- Database: SQLite, location set by DB_PATH in database.py (instance/ folder is ignored by Git)
 - Production server: Waitress (Windows-compatible WSGI server)
 - Service account: dedicated non-admin Windows user
 
@@ -23,7 +23,9 @@ information, or live database files in this public repository.
 4. Run tests: .\.venv\Scripts\python.exe test_inventory.py
 
 ## 3. Production hosting
-- Start command: .\.venv\Scripts\waitress-serve.exe --host 0.0.0.0 --port 8080 app:app
+- Entry point: app:app (app.py creates the app with app = create_app())
+- Start command (run from the repository folder):
+  .\.venv\Scripts\waitress-serve.exe --host 0.0.0.0 --port 8080 app:app
 - Run as a Windows service with NSSM: automatic startup, startup directory set
   to the repository folder, logs written to logs/ with rotation
 - Access is limited to the internal network. The firewall allows only TCP 8080
@@ -31,22 +33,24 @@ information, or live database files in this public repository.
 - INVENTORY_DEV_MODE must NOT be set in production.
 - The Flask development server (python app.py) must never be exposed.
 - If no authorizer is configured and dev mode is off, the app rejects all
-  requests (fails closed). This is expected until security integration is done.
+  requests with 403 (fails closed). This is expected until security integration is done.
 
 ## 4. Environment configuration
 Values are set on the host only, never in the repository.
-- Strong persistent secret key (name to be confirmed by Security Engineer)
-- Production cookie settings (to be confirmed by Security Engineer)
-- Database path
-- app.config["INVENTORY_AUTHORIZER"] supplied by the Security Engineer
-  (receives view, edit or report and validates the user's role)
-- CSRF token check on mutation routes is preserved or replaced with approved
-  protection
-- Placeholder names are listed in .env.example
+- INVENTORY_SECRET_KEY: strong persistent secret. If unset, the app generates a
+  random key on every start, which breaks sessions and CSRF tokens after a restart.
+- INVENTORY_DEV_MODE: leave unset in production.
+- app.config["INVENTORY_AUTHORIZER"]: supplied by the Security Engineer. It
+  receives view, edit or report and validates the user's role.
+- Production cookie settings (for example SESSION_COOKIE_SECURE) to be decided
+  by the Security Engineer. The app currently sets HttpOnly and SameSite=Lax.
+- The CSRF token check on mutation routes is preserved or replaced with approved
+  protection.
+- Placeholder names are listed in .env.example.
 
 ## 5. Static files
-- Bootstrap CSS must be served locally from the static/ folder if the
-  download was unavailable, so the app does not depend on internet access.
+- The app looks for static/bootstrap.min.css. If the file is missing, it must
+  be added locally so the app does not depend on internet access.
 
 ## 6. Backup and restore
 Backup
@@ -56,7 +60,7 @@ Backup
   in the filename. Keep several recent copies.
 Restore
 1. Stop the InventoryApp service.
-2. Copy the chosen backup over the database file in instance/.
+2. Copy the chosen backup over the database file at DB_PATH.
 3. Start the service.
 4. Verify records, assignments and maintenance fields.
 - Test the restore with fictional data and record how long it takes.
@@ -70,8 +74,8 @@ Restore
 - [ ] Automated tests pass
 - [ ] Browser workflows and end-to-end security verified in team review
 - [ ] INVENTORY_DEV_MODE not set
-- [ ] Secrets and cookie settings configured on the host
-- [ ] Bootstrap CSS served locally
+- [ ] INVENTORY_SECRET_KEY and cookie settings configured on the host
+- [ ] static/bootstrap.min.css present
 - [ ] Firewall limited to the internal network
 - [ ] Backup and restore tested
 - [ ] Pull request reviewed and merged
